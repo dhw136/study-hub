@@ -173,7 +173,7 @@ body{background-image:radial-gradient(color-mix(in srgb,var(--ink) 9%,transparen
 .vb{columns:4 190px;column-gap:10px}
 .vbi{break-inside:avoid;margin-bottom:10px;position:relative;border-radius:12px;overflow:hidden;cursor:grab;background:var(--line)}
 .vbi img{width:100%;display:block}
-.vbt{padding:22px 16px;min-height:110px;color:#fff;font-weight:600;line-height:1.3;display:flex;align-items:center;word-break:break-word}
+.vbt{padding:22px 16px;min-height:110px;color:#fff;font-weight:600;line-height:1.3;display:flex;align-items:center;word-break:break-word;white-space:pre-line}
 .vbc{position:relative;overflow:hidden}
 .vbcut{right:auto!important;left:6px;font-size:13px;line-height:1;padding:0}
 .vbi.ce{outline:2px solid var(--acc);outline-offset:-2px;z-index:40;overflow:visible}.vbi.ce .vbc{border-radius:inherit;overflow:hidden}.vbi.ce .vbx{opacity:1}.vbi.ce .vbr{display:none}
@@ -286,6 +286,15 @@ body:not([data-view=work]) #layBtn,body:not([data-view=work]) #layReset{display:
 .hh-time small{font-size:.42em;color:var(--mute);letter-spacing:0;margin-left:4px}
 .hh-date{color:var(--mute);margin:10px 0 18px;text-transform:capitalize}
 #hQuote{margin:0 auto;font:500 21px/1.5 var(--font);max-width:30em;cursor:pointer}
+#hQuote,#quote{overflow-wrap:anywhere}
+#qIn{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:76px;max-height:220px;overflow:auto;line-height:1.5;outline:0;min-width:0}
+#qIn:focus{border-color:var(--acc)}#qIn:empty:before{content:attr(placeholder);color:var(--mute);pointer-events:none}
+.qtb{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.qtb button{min-width:32px;height:32px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer}
+.qtb button:hover{border-color:var(--acc)}
+dialog .qtb input[type=color]{width:34px;height:32px;padding:2px;cursor:pointer}
+#qdlg .row{align-items:flex-end}
+#qList mark,#quote mark,#hQuote mark{border-radius:3px;padding:0 2px}
 .hh-cd{margin-top:20px;padding-top:16px;border-top:1px dashed var(--line)}
 .cdn b{font:700 56px/1 ui-monospace,Menlo,Consolas,monospace;color:var(--acc)}
 .cdn span{margin-left:8px;color:var(--mute)}
@@ -666,7 +675,8 @@ textarea.tx{resize:none;overflow:hidden;display:block;width:auto;font-size:14px;
 <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn ghost" id="vcReset">Đặt lại</button><button class="btn ghost" id="vcCancel">Huỷ</button><button class="btn" id="vcOk">Xong ✓</button></div></dialog>
 <dialog id="qdlg">
   <h2 style="margin:0 0 10px">Câu động lực</h2>
-  <div class="row"><input id="qIn" class="grow" placeholder="Thêm câu của riêng bạn (Enter)"><button class="btn" id="qAdd">+</button></div>
+  <div class="qtb" id="qTb"><button type="button" data-c="bold" title="In đậm (Ctrl+B)"><b>B</b></button><button type="button" data-c="italic" title="In nghiêng (Ctrl+I)"><i>I</i></button><button type="button" data-c="underline" title="Gạch chân (Ctrl+U)"><u>U</u></button><button type="button" data-c="strikeThrough" title="Gạch ngang"><s>S</s></button><input type="color" id="qCol" value="#e5484d" title="Màu chữ"><button type="button" data-c="foreColor" title="Tô màu chữ đã chọn">A</button><button type="button" data-c="hiliteColor" title="Tô nền chữ đã chọn">🖍</button><button type="button" data-c="removeFormat" title="Xoá định dạng">⌫</button></div>
+  <div class="row"><div id="qIn" class="grow" contenteditable="true" role="textbox" aria-multiline="true" placeholder="Thêm câu của riêng bạn (Enter = xuống dòng · Ctrl+Enter để thêm)"></div><button class="btn" id="qAdd" title="Thêm câu (Ctrl+Enter)">+</button></div>
   <div class="plab" id="qSum">Câu của mình</div><div id="qList"></div>
   <div class="row" style="margin-top:14px"><button class="btn ghost" id="qVb" title="Đưa câu đang hiện lên vision board">+ Đưa câu hiện tại lên vision board</button><button class="btn" id="qX">Xong</button></div>
 </dialog>
@@ -993,13 +1003,48 @@ S.big=S.big||[];S.why=S.why||'';
 const Q=['Mỗi ngày tiến một chút, rồi cũng đến nơi.','Kỷ luật là cầu nối giữa mục tiêu và kết quả.','Không cần giỏi mới bắt đầu, nhưng phải bắt đầu mới giỏi.','Hôm nay cố một chút, mai sẽ nhẹ nhàng hơn nhiều.','Làm bài hôm nay, tương lai sẽ cảm ơn bạn.','Đừng so sánh chương 1 của mình với chương 10 của người khác.','Chậm mà chắc vẫn hơn đứng yên.','Thêm một phiên Pomodoro nữa thôi, rồi nghỉ!','Nhớ lý do bạn đã bắt đầu.','Giấc mơ lớn được xây từ những việc nhỏ làm đều mỗi ngày.'];
 let qi=Math.floor(Date.now()/864e5)%Q.length;
 const allQ=()=>Q.concat(S.myq||[]);
-function setQuote(){const A=allQ();const qt='“'+A[qi%A.length]+'”';$('#quote').textContent=qt;$('#hQuote').textContent=qt;$('#mStat').textContent='🍅 '+(S.pomo[iso(new Date())]||0)+' phiên hôm nay'}
+const qCur=()=>{const A=allQ();return A[qi%A.length]};
+const qH=q=>typeof q==='string'?esc(q):(q&&q.h)||'';
+const qTxt=q=>typeof q==='string'?q:String((q&&q.h)||'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#0?39;/g,"'").replace(/&amp;/g,'&');
+function setQuote(){const qt='“'+qH(qCur())+'”';$('#quote').innerHTML=qt;$('#hQuote').innerHTML=qt;$('#mStat').textContent='🍅 '+(S.pomo[iso(new Date())]||0)+' phiên hôm nay'}
 $('#qNext').onclick=()=>{const n=allQ().length;qi=(qi+1+Math.floor(Math.random()*Math.max(1,n-1)))%n;setQuote()};
 $('#why').value=S.why;$('#why').oninput=e=>{S.why=e.target.value;save()};
 S.myq=S.myq||[];
-function rQ(){$('#qSum').textContent=`Câu của mình (${S.myq.length})`;$('#qList').innerHTML=S.myq.map((q,i)=>`<div class="pt"><span>${esc(q)}</span><button data-qd="${i}">✕</button></div>`).join('')||'<span class="mute">Chưa có câu nào.</span>'}
-function addQ(){const v=$('#qIn').value.trim();if(!v)return;S.myq.push(v);qi=Q.length+S.myq.length-1;$('#qIn').value='';save();rQ();setQuote()}
-$('#qAdd').onclick=addQ;$('#qIn').onkeydown=e=>{if(e.key==='Enter')addQ()};
+function rQ(){$('#qSum').textContent=`Câu của mình (${S.myq.length})`;$('#qList').innerHTML=S.myq.map((q,i)=>`<div class="pt"><span>${qH(q)}</span><button data-qd="${i}">✕</button></div>`).join('')||'<span class="mute">Chưa có câu nào.</span>'}
+const QC=/^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|[a-z]{3,20})$/i;
+function qSan(n){let o='';n.childNodes.forEach(c=>{
+  if(c.nodeType===3){o+=esc(c.data);return}
+  if(c.nodeType!==1)return;
+  const t=c.nodeName.toLowerCase();
+  if(t==='br'){o+='<br>';return}
+  const i=qSan(c);
+  if(t==='div'||t==='p'||t==='li'){if(o&&!/<br>$/.test(o))o+='<br>';o+=i;return}
+  if(t==='b'||t==='strong'){o+=i&&'<b>'+i+'</b>';return}
+  if(t==='i'||t==='em'){o+=i&&'<i>'+i+'</i>';return}
+  if(t==='u'){o+=i&&'<u>'+i+'</u>';return}
+  if(t==='s'||t==='strike'||t==='del'){o+=i&&'<s>'+i+'</s>';return}
+  if(t==='span'||t==='font'||t==='mark'){
+    let r=i;if(!r)return;
+    const st=c.style||{},fw=st.fontWeight,fs=st.fontStyle,td=st.textDecorationLine||st.textDecoration||'';
+    const col=(t==='font'?c.getAttribute('color'):'')||st.color,bg=st.backgroundColor||(t==='mark'?'#ffe066':'');
+    let sty='';if(col&&QC.test(col))sty+='color:'+col+';';if(bg&&QC.test(bg)&&bg!=='transparent')sty+='background:'+bg+';';
+    if(sty)r='<span style="'+sty+'">'+r+'</span>';
+    if(fw==='bold'||+fw>=600)r='<b>'+r+'</b>';if(fs==='italic')r='<i>'+r+'</i>';
+    if(/underline/.test(td))r='<u>'+r+'</u>';if(/line-through/.test(td))r='<s>'+r+'</s>';
+    o+=r;return}
+  o+=i});return o}
+function addQ(){const e=$('#qIn');if(!e.textContent.trim())return;
+  const h=qSan(e).replace(/^(<br>)+|(<br>)+$/g,'');if(!h)return;
+  S.myq.push({h});qi=Q.length+S.myq.length-1;e.innerHTML='';save();rQ();setQuote();e.focus()}
+$('#qAdd').onclick=addQ;
+$('#qIn').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();addQ()}};
+$('#qIn').oninput=e=>{if(e.target.innerHTML==='<br>')e.target.innerHTML=''};
+$('#qIn').onpaste=e=>{e.preventDefault();const t=(e.clipboardData||window.clipboardData).getData('text/plain');document.execCommand('insertText',false,t)};
+try{document.execCommand('defaultParagraphSeparator',false,'br')}catch(_){}
+$('#qTb').onmousedown=e=>{if(e.target.closest('button'))e.preventDefault()};
+$('#qTb').onclick=e=>{const b=e.target.closest('button[data-c]');if(!b)return;const c=b.dataset.c;$('#qIn').focus();
+  try{document.execCommand('styleWithCSS',false,true)}catch(_){}
+  document.execCommand(c,false,(c==='foreColor'||c==='hiliteColor')?(c==='hiliteColor'?$('#qCol').value+'66':$('#qCol').value):null)};
 $('#qList').onclick=e=>{const d=e.target.dataset.qd;if(d===undefined)return;S.myq.splice(+d,1);qi=0;save();rQ();setQuote()};
 let fM=null;
 function rGoals(){rCd();
@@ -1082,7 +1127,7 @@ $('#vbCancel').onclick=()=>{$('#vbMake').style.display='none'};
 function addTxt(t,c){VB.push({id:uid(),k:'txt',g:vbTarget(),t,c:VG[c]||VG['Cam']});saveVB();rVB()}
 $('#vbAdd').onclick=()=>{const t=$('#vbT').value.trim();if(!t)return;addTxt(t,$('#vbC').value);$('#vbT').value=''};
 $('#vbT').onkeydown=e=>{if(e.key==='Enter')$('#vbAdd').click()};
-$('#qVb').onclick=()=>{addTxt($('#quote').textContent.replace(/[“”]/g,''),Object.keys(VG)[Math.floor(Math.random()*6)]);$('#qVb').textContent='Đã thêm ✓';setTimeout(()=>$('#qVb').textContent='+ Vision board',1400)};
+$('#qVb').onclick=()=>{addTxt(qTxt(qCur()),Object.keys(VG)[Math.floor(Math.random()*6)]);$('#qVb').textContent='Đã thêm ✓';setTimeout(()=>$('#qVb').textContent='+ Vision board',1400)};
 
 // LAYOUT
 const BD=$('#board'),NAMES={plan:'Planner',todo:'Việc cần làm',goalCard:'Động lực & mục tiêu'};
@@ -1738,6 +1783,7 @@ try{[["Mũ chóp", "Top hat"], ["Vương miện", "Crown"], ["Mũ tốt nghiệp
 LD.set('Lịch học','Class');LD.set('Tất cả','All');[['✅ Hôm nay','✅ Today'],['🗂 Kế hoạch','🗂 Plan'],['🎯 Mục tiêu','🎯 Goals'],['⏱ Hẹn giờ','⏱ Timer'],['🐾 Thú cưng','🐾 Pet'],['Khác','More']].forEach(([a,b])=>LD.set(a,b));LD.set('Đến ngày (sự kiện nhiều ngày, tuỳ chọn)','To date (multi-day event, optional)');LD.set('Ngày kết thúc phải sau ngày bắt đầu','End date must be after start date');LD.set('+ Sự kiện cả ngày','+ All-day event');LD.set('Tick “Cả ngày” nếu không có giờ cụ thể.','Tick “All day” if there is no specific time.');LD.set('+ Thêm sự kiện','+ Add event');LD.set('🗓 Thêm trong Thời khóa biểu','🗓 Add in Timetable');LD.set('Thêm lịch học (nền đặc) và sự kiện (viền nét đứt) tại đây. Cả hai vẫn hiện trong Việc & kế hoạch và lịch ở trang chủ.','Add classes (solid) and events (dashed) here. Both still show in Tasks & plan and on the home page.');LD.set('+ Mục tiêu','+ Goal');LD.set('Xén ảnh','Crop image');LD.set('Cổ','Neck');
 RX.push([/Tết Nguyên Đán \(mùng (\d)\)/g,'Lunar New Year (day $1)'],[/^Đã mua /,'Bought '],[/^Chào /,'Hi '],[/Hoàn thành/g,'Done'],[/Thắng /g,'Won '],[/kỷ lục mới/g,'new record'],[/^(Lỗi đồng bộ|Lỗi): /,'Error: '],[/^Phiên (\d)/,'Session $1'],[/Lỗi: /g,'Error: ']);
 [['Hẹn giờ','Timer'],['⏱ Hẹn giờ','⏱ Timer'],['Ảnh từ thiết bị khác','Photos from other devices'],['⬇ Xuất ảnh vision board','⬇ Export vision board photos'],['⬆ Nhập ảnh (gộp)','⬆ Import photos (merge)'],['Vision board chưa có ảnh nào để xuất.','The vision board has no photos to export.'],['Không có ảnh mới — tất cả đã có sẵn.','No new photos — all already present.'],['File không phải file ảnh của Study Hub.','This is not a Study Hub photo file.'],['Trên thiết bị cũ: bấm “Xuất ảnh” để tải file .json. Gửi file sang thiết bị mới (AirDrop, Zalo, Drive…) rồi bấm “Nhập ảnh”. Ảnh được thêm vào, không xoá ảnh đang có; nhập lại cùng file không bị trùng. Nhận cả file sao lưu đầy đủ và nhiều file cùng lúc.','On the old device: tap “Export photos” to download a .json file. Send it to the new device (AirDrop, Zalo, Drive…) then tap “Import photos”. Photos are added without removing existing ones; importing the same file twice creates no duplicates. Full backup files and multiple files are accepted.'],['Đếm ngược','Countdown'],['giờ','hours'],['phút','min'],['⏰ Hết giờ!',"⏰ Time's up!"],['Giờ','Hours'],['Phút','Minutes'],['Giây','Seconds']].forEach(([a,b])=>LD.set(a,b));
+[['Thêm câu của riêng bạn (Enter = xuống dòng · Ctrl+Enter để thêm)','Add your own quote (Enter = new line · Ctrl+Enter to add)'],['Thêm câu (Ctrl+Enter)','Add quote (Ctrl+Enter)'],['In đậm (Ctrl+B)','Bold (Ctrl+B)'],['In nghiêng (Ctrl+I)','Italic (Ctrl+I)'],['Gạch chân (Ctrl+U)','Underline (Ctrl+U)'],['Gạch ngang','Strikethrough'],['Màu chữ','Text color'],['Tô màu chữ đã chọn','Color selected text'],['Tô nền chữ đã chọn','Highlight selected text'],['Xoá định dạng','Clear formatting']].forEach(([a,b])=>LD.set(a,b));
 if(S.lang==='en'){unTree(document.body);trTree(document.body)}
 
 // ===== ĐỒNG BỘ ĐÁM MÂY (Firebase Auth + Firestore) =====
