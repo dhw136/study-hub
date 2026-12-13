@@ -748,7 +748,7 @@ textarea.tx{resize:none;overflow:hidden;display:block;width:auto;font-size:14px;
   <div class="plab">Google Calendar</div>
   <div class="row" style="margin-bottom:6px;flex-wrap:wrap"><button class="btn ghost" id="gcConn">📅 Kết nối Google Calendar</button><button class="btn ghost" id="gcSync">🔄 Đồng bộ ngay</button><button class="btn ghost" id="gcOff">Tắt</button></div>
   <div class="mut" id="gcSt" style="font-size:12px;margin-bottom:4px"></div>
-  <div class="mut" style="font-size:12px;margin-bottom:10px">Đẩy các lịch trình (kể cả lặp lại, nhiều ngày) sang lịch chính của bạn trên Google Calendar. Sau khi kết nối, mỗi lần Lưu hoặc Xoá lịch trình sẽ tự cập nhật. Chỉ một chiều: sửa trên Google Calendar sẽ không đổi lại trên web.</div>
+  <div class="mut" style="font-size:12px;margin-bottom:10px">Đồng bộ hai chiều với lịch chính của bạn trên Google Calendar: lịch trình trên web được đẩy lên, sự kiện tạo hoặc sửa trên Google được kéo về (chỉ loại lặp đơn giản: hằng ngày, tuần, tháng). Xoá ở bên nào thì bên kia cũng xoá. Sau khi kết nối, mỗi lần Lưu hoặc Xoá sẽ tự cập nhật, và web tự kiểm tra Google mỗi 5 phút khi đang mở. Nếu cả hai bên cùng sửa một sự kiện, bản trên web được ưu tiên.</div>
   <div class="plab">Ảnh từ thiết bị khác</div>
   <div class="row" style="margin-bottom:6px"><button class="btn ghost" id="imOut">⬇ Xuất ảnh vision board</button><button class="btn ghost" id="imIn">⬆ Nhập ảnh (gộp)</button><input type="file" id="imFile" accept=".json,application/json" multiple hidden></div>
   <div class="mut" style="font-size:12px;margin-bottom:10px">Trên thiết bị cũ: bấm “Xuất ảnh” để tải file .json. Gửi file sang thiết bị mới (AirDrop, Zalo, Drive…) rồi bấm “Nhập ảnh”. Ảnh được thêm vào, không xoá ảnh đang có; nhập lại cùng file không bị trùng. Nhận cả file sao lưu đầy đủ và nhiều file cùng lúc.</div>
@@ -2003,86 +2003,166 @@ try{[['Thời khóa biểu','Timetable'],['Tài khoản & ngôn ngữ','Account 
 })();
 </script>
 <script>
-/* ===== Đồng bộ Google Calendar (một chiều: Study Hub → Google Calendar) ===== */
+/* ===== Đồng bộ Google Calendar (hai chiều, chạy khi trang đang mở và đã kết nối) ===== */
 (function(){
 const $=s=>document.querySelector(s);
 const API='https://www.googleapis.com/calendar/v3/calendars/primary/events';
 const TZ=(Intl.DateTimeFormat().resolvedOptions().timeZone)||'Asia/Ho_Chi_Minh';
-let tok=null,tokAt=0,busy=false,again=false;
+let tok=null,busy=false,again=false;
 const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){return null}};
 const st=(t,bad)=>{const e=$('#gcSt');if(e){e.textContent=t;e.style.color=bad?'#d33':''}};
 const pend=()=>{try{return JSON.parse(LS('gcalDel')||'[]')}catch(e){return[]}};
 const setPend=a=>LS('gcalDel',JSON.stringify(a));
-const addDays=(d,n)=>{const x=new Date(d+'T00:00');x.setDate(x.getDate()+n);const p=v=>String(v).padStart(2,'0');return x.getFullYear()+'-'+p(x.getMonth()+1)+'-'+p(x.getDate())};
+const p2=v=>String(v).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
+const hm=d=>p2(d.getHours())+':'+p2(d.getMinutes());
+const addDays=(d,n)=>{const x=new Date(d+'T00:00');x.setDate(x.getDate()+n);return ymd(x)};
 const untilUtc=d=>new Date(d+'T23:59:59').toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
+const saveTok=()=>LS('gcalTok',JSON.stringify({t:tok,exp:Date.now()+3300e3}));
+const dropTok=()=>{tok=null;LS('gcalTok',null)};
+function loadTok(){try{const o=JSON.parse(LS('gcalTok')||'null');if(o&&o.t&&o.exp>Date.now()){tok=o.t;return true}}catch(e){}LS('gcalTok',null);return false}
+
+/* web → Google */
 function toG(x){
   const ev={summary:x.t||'(không tên)',description:x.n||'',extendedProperties:{private:{studyHubId:x.id}}};
   const rr={day:'DAILY',week:'WEEKLY',month:'MONTHLY'}[x.r];
   if(!x.s){ev.start={date:x.d};ev.end={date:addDays(x.d2||x.d,1)}}
-  else{const e=x.e||x.s;ev.start={dateTime:x.d+'T'+x.s+':00',timeZone:TZ};
-    // nếu không có giờ kết thúc thì cho 1 tiếng
-    let end=e;if(!x.e){const [h,m]=x.s.split(':').map(Number);const t=Math.min(h*60+m+60,23*60+59);end=String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')}
+  else{ev.start={dateTime:x.d+'T'+x.s+':00',timeZone:TZ};
+    let end=x.e;if(!end){const [h,m]=x.s.split(':').map(Number);const t=Math.min(h*60+m+60,23*60+59);end=p2(Math.floor(t/60))+':'+p2(t%60)}
     ev.end={dateTime:x.d+'T'+end+':00',timeZone:TZ}}
   if(rr){let r='RRULE:FREQ='+rr;if(x.u)r+=';UNTIL='+(x.s?untilUtc(x.u):x.u.replace(/-/g,''));ev.recurrence=[r]}
   return ev}
+const H=x=>JSON.stringify(toG(x));
+function patchBody(x){const b=toG(x);
+  if(b.start.date){b.start.dateTime=null;b.start.timeZone=null;b.end.dateTime=null;b.end.timeZone=null}
+  else{b.start.date=null;b.end.date=null}
+  if(!b.recurrence)b.recurrence=[];
+  return b}
+
+/* Google → web (trả về null nếu web không biểu diễn được) */
+function fromG(g){
+  if(g.recurringEventId||!g.start)return null;
+  const o={t:g.summary||'(không tên)',n:String(g.description||g.location||'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,'').trim(),c:'#3b6ea5',l:0,r:'none',u:'',d2:''};
+  if(g.start.date){o.d=g.start.date;o.s='';o.e='';const last=addDays(g.end&&g.end.date||g.start.date,-1);o.d2=last>o.d?last:''}
+  else if(g.start.dateTime){const a=new Date(g.start.dateTime),b=new Date((g.end&&g.end.dateTime)||g.start.dateTime);
+    o.d=ymd(a);o.s=hm(a);o.e=ymd(b)===o.d?hm(b):'23:59';if(o.e<=o.s)o.e=''}
+  else return null;
+  const rec=g.recurrence||[];
+  if(rec.length){
+    if(rec.length>1||!/^RRULE:/i.test(rec[0])||o.d2)return null;
+    const parts={};rec[0].slice(6).split(';').forEach(s=>{const i=s.indexOf('=');parts[s.slice(0,i)]=s.slice(i+1)});
+    const f={DAILY:'day',WEEKLY:'week',MONTHLY:'month'}[parts.FREQ];
+    if(!f||Object.keys(parts).some(k=>!['FREQ','UNTIL','INTERVAL','WKST','BYDAY'].includes(k))||(parts.INTERVAL&&parts.INTERVAL!=='1'))return null;
+    if(parts.BYDAY){const dn=['SU','MO','TU','WE','TH','FR','SA'][new Date(o.d+'T00:00').getDay()];if(f!=='week'||parts.BYDAY!==dn)return null}
+    o.r=f;
+    if(parts.UNTIL){const m=parts.UNTIL.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/);if(!m)return null;
+      o.u=m[7]?ymd(new Date(Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]))):m[1]+'-'+m[2]+'-'+m[3]}
+  }
+  return o}
+
 async function call(method,path,body){
   const r=await fetch(API+(path||''),{method,headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
-  if(r.status===401){tok=null;throw new Error('EXPIRED')}
+  if(r.status===401){dropTok();throw new Error('EXPIRED')}
   if(r.status===403){let m='';try{m=(await r.json()).error.message}catch(e){}throw new Error('403: '+m)}
   if(r.status===204)return{status:204};
   let j=null;try{j=await r.json()}catch(e){}
   return{status:r.status,json:j}}
+
 async function connect(){
   if(!window.firebase||!firebase.apps.length){st('Chưa cấu hình Firebase.',1);return false}
   const p=new firebase.auth.GoogleAuthProvider();p.addScope('https://www.googleapis.com/auth/calendar.events');
   const a=firebase.auth();
   try{
-    let res;
     const u=a.currentUser;
-    if(u&&u.providerData.some(i=>i.providerId==='google.com'))res=await u.reauthenticateWithPopup(p);
-    else res=await a.signInWithPopup(p);
-    tok=res.credential&&res.credential.accessToken;tokAt=Date.now();
-    if(!tok){st('Không lấy được quyền Calendar. Thử lại nhé.',1);return false}
-    LS('gcalOn','1');return true
+    const res=(u&&u.providerData.some(i=>i.providerId==='google.com'))?await u.reauthenticateWithPopup(p):await a.signInWithPopup(p);
+    tok=res.credential&&res.credential.accessToken;
+    if(!tok){st('Không lấy được quyền Calendar. Hãy tick đủ ô quyền rồi thử lại.',1);return false}
+    saveTok();LS('gcalOn','1');return true
   }catch(e){
     const c=e.code||'';
     st(c==='auth/user-mismatch'?'Tài khoản Google khác với tài khoản đang đồng bộ. Hãy chọn đúng tài khoản.':c==='auth/popup-closed-by-user'||c==='auth/cancelled-popup-request'?'Đã huỷ kết nối.':'Lỗi kết nối: '+(e.message||c),1);return false}}
+
+async function listAll(){
+  const tmin=new Date(Date.now()-30*864e5),tmax=new Date(Date.now()+180*864e5);
+  let out=[],pt='';
+  do{const q='?singleEvents=false&showDeleted=true&maxResults=250&timeMin='+encodeURIComponent(tmin.toISOString())+'&timeMax='+encodeURIComponent(tmax.toISOString())+(pt?'&pageToken='+encodeURIComponent(pt):'');
+    const r=await call('GET',q);if(r.status!==200)throw new Error('Không đọc được lịch ('+r.status+')');
+    out=out.concat((r.json&&r.json.items)||[]);pt=(r.json&&r.json.nextPageToken)||''}while(pt);
+  return{items:out,dmin:addDays(ymd(tmin),1),dmax:addDays(ymd(tmax),-1)}}
+const inWin=(x,a,b)=>x.d<=b&&(x.r&&x.r!=='none'?(!x.u||x.u>=a):(x.d2||x.d)>=a);
+
 async function syncAll(){
   if(busy){again=true;return}
-  if(!tok){st('Chưa kết nối (hoặc phiên đã hết hạn). Bấm “Kết nối Google Calendar”.',1);return}
-  busy=true;let ok=0,fail=0,del=0;
+  if(!tok&&!loadTok()){st('Chưa kết nối hoặc phiên đã hết hạn. Bấm “Kết nối Google Calendar”.',1);return}
+  if(typeof S==='undefined'||!S.events){return}
+  busy=true;const c={push:0,add:0,upd:0,del:0,skip:0,fail:0,gdel:0};
   try{
-    // 1) xoá những sự kiện đã xoá trên web
+    st('Đang đồng bộ…');
+    // 1) xoá bên Google những sự kiện đã xoá trên web
     const left=[];
-    for(const id of pend()){try{const r=await call('DELETE','/'+encodeURIComponent(id));if(r.status===204||r.status===404||r.status===410)del++;else left.push(id)}catch(e){if(e.message==='EXPIRED')throw e;left.push(id)}}
+    for(const id of pend()){try{const r=await call('DELETE','/'+encodeURIComponent(id));if([204,404,410].includes(r.status))c.gdel++;else left.push(id)}catch(e){if(e.message==='EXPIRED')throw e;left.push(id)}}
     setPend(left);
-    // 2) thêm / sửa
-    const list=(typeof S!=='undefined'&&S.events)||[];let n=0;
-    for(const x of list){
-      st('Đang đồng bộ… '+(++n)+'/'+list.length);
-      const body=toG(x),h=JSON.stringify(body);
-      if(x.g&&x.gh===h){ok++;continue}
+    // 2) kéo thay đổi từ Google về web
+    const {items,dmin,dmax}=await listAll();
+    const byG=new Map(S.events.filter(x=>x.g).map(x=>[x.g,x])),byId=new Map(S.events.map(x=>[x.id,x]));
+    const seen=new Set(),delIds=new Set();
+    for(const g of items){
+      seen.add(g.id);
+      const xs=g.extendedProperties&&g.extendedProperties.private&&g.extendedProperties.private.studyHubId;
+      let x=byG.get(g.id);
+      if(g.status==='cancelled'){if(x)delIds.add(x.id);continue}
+      if(!x&&xs&&byId.get(xs)&&!byId.get(xs).g){x=byId.get(xs);x.g=g.id;x.gu=g.updated;x.gh='';continue}
+      if(x){
+        if(x.gu===g.updated)continue;           // Google không đổi
+        if(x.gh!==H(x))continue;                 // web cũng đã đổi → web thắng, bước 3 sẽ ghi đè
+        const n=fromG(g);if(!n){c.skip++;continue}
+        delete n.c;delete n.l;
+        Object.assign(x,n,{gu:g.updated});x.gh=H(x);c.upd++;continue}
+      if(xs)continue;                            // sự kiện gốc từ web mà web đã không còn → không nhập lại
+      const n=fromG(g);if(!n){c.skip++;continue}
+      const nx=Object.assign({id:uid()},n,{g:g.id,gu:g.updated});nx.gh=H(nx);S.events.push(nx);c.add++}
+    // sự kiện web có mã Google nhưng không thấy trong danh sách → kiểm tra riêng xem đã bị xoá chưa
+    for(const x of S.events.filter(x=>x.g&&!seen.has(x.g)&&inWin(x,dmin,dmax)).slice(0,40)){
+      try{const r=await call('GET','/'+encodeURIComponent(x.g));if([404,410].includes(r.status)||(r.json&&r.json.status==='cancelled'))delIds.add(x.id)}catch(e){if(e.message==='EXPIRED')throw e}}
+    if(delIds.size){
+      if(delIds.size<=5||confirm('Google Calendar đã xoá '+delIds.size+' sự kiện. Xoá luôn trên web?\n(Chọn Cancel để giữ lại trên web và tạo lại trên Google)')){
+        S.events=S.events.filter(x=>!delIds.has(x.id));c.del=delIds.size}
+      else S.events.forEach(x=>{if(delIds.has(x.id)){x.g=null;x.gh=''}})}
+    // 3) đẩy thay đổi từ web lên Google
+    let n=0;const tot=S.events.length;
+    for(const x of S.events){
+      if(++n%10===0)st('Đang đẩy… '+n+'/'+tot);
+      const h=H(x);if(x.g&&x.gh===h)continue;
       try{
         let r=null;
-        if(x.g){r=await call('PUT','/'+encodeURIComponent(x.g),body);if(r.status===404||r.status===410){x.g=null;r=null}}
-        if(!x.g)r=await call('POST','',body);
-        if(r&&r.json&&r.json.id){x.g=r.json.id;x.gh=h;ok++}else fail++
-      }catch(e){if(e.message==='EXPIRED')throw e;fail++}}
+        if(x.g){r=await call('PATCH','/'+encodeURIComponent(x.g),patchBody(x));if(r.status===404||r.status===410){x.g=null;r=null}}
+        if(!x.g)r=await call('POST','',toG(x));
+        if(r&&r.json&&r.json.id){x.g=r.json.id;x.gh=h;x.gu=r.json.updated;c.push++}else c.fail++
+      }catch(e){if(e.message==='EXPIRED')throw e;c.fail++}}
     save();
+    if(c.add||c.upd||c.del)try{evRefresh()}catch(e){}
     const t=new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
-    st('✓ '+t+' · '+ok+' sự kiện đã đồng bộ'+(del?' · xoá '+del:'')+(fail?' · lỗi '+fail:''),!!fail);
+    const bits=['↑ '+c.push+' đẩy lên','↓ '+c.add+' mới, '+c.upd+' cập nhật, '+c.del+' xoá'];
+    if(c.gdel)bits.push('xoá '+c.gdel+' trên Google');
+    if(c.skip)bits.push('bỏ qua '+c.skip+' (kiểu lặp phức tạp)');
+    if(c.fail)bits.push('lỗi '+c.fail);
+    st('✓ '+t+' · '+bits.join(' · '),!!c.fail);
   }catch(e){
-    st(e.message==='EXPIRED'?'Phiên Google đã hết hạn (khoảng 1 giờ). Bấm “Kết nối” để tiếp tục.':'Lỗi: '+e.message,1)
+    st(e.message==='EXPIRED'?'Phiên Google đã hết hạn (khoảng 1 giờ). Bấm “Kết nối Google Calendar” để tiếp tục.':'Lỗi: '+e.message,1)
   }finally{busy=false;if(again){again=false;syncAll()}}}
-// được gọi từ nút Lưu / Xoá của form lịch trình
-window.gcalAuto=()=>{if(LS('gcalOn')==='1'){if(tok)syncAll();else st('Có thay đổi chưa đồng bộ. Mở Cài đặt → Kết nối Google Calendar.',1)}};
+
+window.gcalAuto=()=>{if(LS('gcalOn')==='1'){if(tok||loadTok())syncAll();else st('Có thay đổi chưa đồng bộ. Mở Cài đặt → Kết nối Google Calendar.',1)}};
 window.gcalQueueDel=id=>{if(!id)return;const a=pend();if(!a.includes(id)){a.push(id);setPend(a)}};
 function wire(){
   const c=$('#gcConn'),s=$('#gcSync'),o=$('#gcOff');if(!c)return;
   c.onclick=async()=>{st('Đang mở cửa sổ đăng nhập Google…');if(await connect())syncAll()};
-  s.onclick=()=>tok?syncAll():c.click();
-  o.onclick=()=>{if(!confirm('Tắt đồng bộ? Các sự kiện đã tạo trong Google Calendar vẫn được giữ nguyên.'))return;tok=null;LS('gcalOn',null);st('Đã tắt đồng bộ.')};
-  if(LS('gcalOn')==='1')st('Đã bật. Bấm “Kết nối” để làm mới phiên (token Google chỉ sống ~1 giờ).')}
+  s.onclick=()=>(tok||loadTok())?syncAll():c.click();
+  o.onclick=()=>{if(!confirm('Tắt đồng bộ? Sự kiện đã có trên Google Calendar và trên web đều được giữ nguyên.'))return;dropTok();LS('gcalOn',null);st('Đã tắt đồng bộ.')};
+  if(LS('gcalOn')==='1'){
+    if(loadTok()){st('Đã kết nối. Đang chờ đồng bộ…');setTimeout(syncAll,5000)}
+    else st('Phiên Google đã hết hạn. Bấm “Kết nối Google Calendar” để tiếp tục.',1)}
+  // tự kéo thay đổi từ Google về mỗi 5 phút khi đang mở trang
+  setInterval(()=>{if(tok&&!document.hidden&&!busy)syncAll()},5*60e3)}
 wire()})();
 </script>
 </body>
