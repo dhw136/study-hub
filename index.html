@@ -745,6 +745,10 @@ textarea.tx{resize:none;overflow:hidden;display:block;width:auto;font-size:14px;
   <div class="plab">Sao lưu dữ liệu</div>
   <div class="row" style="margin-bottom:6px"><button class="btn ghost" id="bkOut">⬇ Sao lưu (ảnh + dữ liệu)</button><button class="btn ghost" id="bkIn">⬆ Khôi phục</button><input type="file" id="bkFile" accept=".json,application/json" hidden></div>
   <div class="mut" style="font-size:12px;margin-bottom:10px">Tải về một file .json chứa toàn bộ ảnh vision board, kế hoạch, cài đặt. Khôi phục sẽ thay dữ liệu hiện tại bằng nội dung file.</div>
+  <div class="plab">Google Calendar</div>
+  <div class="row" style="margin-bottom:6px;flex-wrap:wrap"><button class="btn ghost" id="gcConn">📅 Kết nối Google Calendar</button><button class="btn ghost" id="gcSync">🔄 Đồng bộ ngay</button><button class="btn ghost" id="gcOff">Tắt</button></div>
+  <div class="mut" id="gcSt" style="font-size:12px;margin-bottom:4px"></div>
+  <div class="mut" style="font-size:12px;margin-bottom:10px">Đẩy các lịch trình (kể cả lặp lại, nhiều ngày) sang lịch chính của bạn trên Google Calendar. Sau khi kết nối, mỗi lần Lưu hoặc Xoá lịch trình sẽ tự cập nhật. Chỉ một chiều: sửa trên Google Calendar sẽ không đổi lại trên web.</div>
   <div class="plab">Ảnh từ thiết bị khác</div>
   <div class="row" style="margin-bottom:6px"><button class="btn ghost" id="imOut">⬇ Xuất ảnh vision board</button><button class="btn ghost" id="imIn">⬆ Nhập ảnh (gộp)</button><input type="file" id="imFile" accept=".json,application/json" multiple hidden></div>
   <div class="mut" style="font-size:12px;margin-bottom:10px">Trên thiết bị cũ: bấm “Xuất ảnh” để tải file .json. Gửi file sang thiết bị mới (AirDrop, Zalo, Drive…) rồi bấm “Nhập ảnh”. Ảnh được thêm vào, không xoá ảnh đang có; nhập lại cùng file không bị trùng. Nhận cả file sao lưu đầy đủ và nhiều file cùng lúc.</div>
@@ -1259,8 +1263,8 @@ $('#evSave').onclick=()=>{const t=$('#evT').value.trim(),d=$('#evD').value;if(!t
   const d2=$('#evD2').value;if(d2&&d2<d){alert('Ngày kết thúc phải sau ngày bắt đầu');return}
   const o={t,d,d2:d2&&d2>d?d2:'',s:d2?'':a,e:d2?'':b,c:$('#evC').value,r:d2?'none':$('#evR').value,u:d2?'':$('#evU').value,n:$('#evN').value.trim(),l:evIsL?1:0};
   if(evId&&evBy(evId))Object.assign(evBy(evId),o);else S.events.push(Object.assign({id:uid()},o));
-  save();$('#evdlg').close();evRefresh()};
-$('#evDel').onclick=()=>{const x=evBy(evId);if(!x)return;if(x.r&&x.r!=='none'&&!confirm('Xoá cả chuỗi lặp lại này?'))return;S.events=S.events.filter(z=>z.id!==evId);save();$('#evdlg').close();evRefresh()};
+  save();$('#evdlg').close();evRefresh();window.gcalAuto&&gcalAuto()};
+$('#evDel').onclick=()=>{const x=evBy(evId);if(!x)return;if(x.r&&x.r!=='none'&&!confirm('Xoá cả chuỗi lặp lại này?'))return;window.gcalQueueDel&&gcalQueueDel(x.g);S.events=S.events.filter(z=>z.id!==evId);save();window.gcalAuto&&gcalAuto();$('#evdlg').close();evRefresh()};
 $('#evCancel').onclick=()=>$('#evdlg').close();
 // ===== Chọn nhanh tiết học (NEU) =====
 const TIET=[['06:45','08:00'],['08:10','09:25'],['09:35','10:50'],['11:00','12:15'],['13:00','14:15'],['14:25','15:40'],['15:50','17:05'],['17:15','18:30'],['18:40','19:55']];
@@ -1997,6 +2001,89 @@ $('#ttAddE').onclick=()=>{const d=new Date(monday(off));const t=iso(new Date());
 setInterval(()=>rTT(),60000);
 try{[['Thời khóa biểu','Timetable'],['Tài khoản & ngôn ngữ','Account & language'],['+ Thêm lịch học','+ Add class'],['Lịch học thêm tại đây (nền đặc). Sự kiện thêm ở Việc & kế hoạch cũng hiện ở đây (viền nét đứt).','Classes are added here (solid). Events added in Tasks & plan also show here (dashed outline).'],['Ca học (bấm 1 ca = cả 2 phiên)','Slot (tap one = both sessions)'],['Phiên (bấm 1 phiên, hoặc phiên đầu rồi phiên cuối)','Session (tap one, or first then last)'],['Thêm lịch học','Add class'],['Sửa lịch học','Edit class'],['🗓 Thời khóa biểu','🗓 Timetable'],['TKB','Timetable']].forEach(([a,b])=>LD.set(a,b))}catch(e){}
 })();
+</script>
+<script>
+/* ===== Đồng bộ Google Calendar (một chiều: Study Hub → Google Calendar) ===== */
+(function(){
+const $=s=>document.querySelector(s);
+const API='https://www.googleapis.com/calendar/v3/calendars/primary/events';
+const TZ=(Intl.DateTimeFormat().resolvedOptions().timeZone)||'Asia/Ho_Chi_Minh';
+let tok=null,tokAt=0,busy=false,again=false;
+const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){return null}};
+const st=(t,bad)=>{const e=$('#gcSt');if(e){e.textContent=t;e.style.color=bad?'#d33':''}};
+const pend=()=>{try{return JSON.parse(LS('gcalDel')||'[]')}catch(e){return[]}};
+const setPend=a=>LS('gcalDel',JSON.stringify(a));
+const addDays=(d,n)=>{const x=new Date(d+'T00:00');x.setDate(x.getDate()+n);const p=v=>String(v).padStart(2,'0');return x.getFullYear()+'-'+p(x.getMonth()+1)+'-'+p(x.getDate())};
+const untilUtc=d=>new Date(d+'T23:59:59').toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
+function toG(x){
+  const ev={summary:x.t||'(không tên)',description:x.n||'',extendedProperties:{private:{studyHubId:x.id}}};
+  const rr={day:'DAILY',week:'WEEKLY',month:'MONTHLY'}[x.r];
+  if(!x.s){ev.start={date:x.d};ev.end={date:addDays(x.d2||x.d,1)}}
+  else{const e=x.e||x.s;ev.start={dateTime:x.d+'T'+x.s+':00',timeZone:TZ};
+    // nếu không có giờ kết thúc thì cho 1 tiếng
+    let end=e;if(!x.e){const [h,m]=x.s.split(':').map(Number);const t=Math.min(h*60+m+60,23*60+59);end=String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')}
+    ev.end={dateTime:x.d+'T'+end+':00',timeZone:TZ}}
+  if(rr){let r='RRULE:FREQ='+rr;if(x.u)r+=';UNTIL='+(x.s?untilUtc(x.u):x.u.replace(/-/g,''));ev.recurrence=[r]}
+  return ev}
+async function call(method,path,body){
+  const r=await fetch(API+(path||''),{method,headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  if(r.status===401){tok=null;throw new Error('EXPIRED')}
+  if(r.status===403){let m='';try{m=(await r.json()).error.message}catch(e){}throw new Error('403: '+m)}
+  if(r.status===204)return{status:204};
+  let j=null;try{j=await r.json()}catch(e){}
+  return{status:r.status,json:j}}
+async function connect(){
+  if(!window.firebase||!firebase.apps.length){st('Chưa cấu hình Firebase.',1);return false}
+  const p=new firebase.auth.GoogleAuthProvider();p.addScope('https://www.googleapis.com/auth/calendar.events');
+  const a=firebase.auth();
+  try{
+    let res;
+    const u=a.currentUser;
+    if(u&&u.providerData.some(i=>i.providerId==='google.com'))res=await u.reauthenticateWithPopup(p);
+    else res=await a.signInWithPopup(p);
+    tok=res.credential&&res.credential.accessToken;tokAt=Date.now();
+    if(!tok){st('Không lấy được quyền Calendar. Thử lại nhé.',1);return false}
+    LS('gcalOn','1');return true
+  }catch(e){
+    const c=e.code||'';
+    st(c==='auth/user-mismatch'?'Tài khoản Google khác với tài khoản đang đồng bộ. Hãy chọn đúng tài khoản.':c==='auth/popup-closed-by-user'||c==='auth/cancelled-popup-request'?'Đã huỷ kết nối.':'Lỗi kết nối: '+(e.message||c),1);return false}}
+async function syncAll(){
+  if(busy){again=true;return}
+  if(!tok){st('Chưa kết nối (hoặc phiên đã hết hạn). Bấm “Kết nối Google Calendar”.',1);return}
+  busy=true;let ok=0,fail=0,del=0;
+  try{
+    // 1) xoá những sự kiện đã xoá trên web
+    const left=[];
+    for(const id of pend()){try{const r=await call('DELETE','/'+encodeURIComponent(id));if(r.status===204||r.status===404||r.status===410)del++;else left.push(id)}catch(e){if(e.message==='EXPIRED')throw e;left.push(id)}}
+    setPend(left);
+    // 2) thêm / sửa
+    const list=(window.S&&S.events)||[];let n=0;
+    for(const x of list){
+      st('Đang đồng bộ… '+(++n)+'/'+list.length);
+      const body=toG(x),h=JSON.stringify(body);
+      if(x.g&&x.gh===h){ok++;continue}
+      try{
+        let r=null;
+        if(x.g){r=await call('PUT','/'+encodeURIComponent(x.g),body);if(r.status===404||r.status===410){x.g=null;r=null}}
+        if(!x.g)r=await call('POST','',body);
+        if(r&&r.json&&r.json.id){x.g=r.json.id;x.gh=h;ok++}else fail++
+      }catch(e){if(e.message==='EXPIRED')throw e;fail++}}
+    save();
+    const t=new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+    st('✓ '+t+' · '+ok+' sự kiện đã đồng bộ'+(del?' · xoá '+del:'')+(fail?' · lỗi '+fail:''),!!fail);
+  }catch(e){
+    st(e.message==='EXPIRED'?'Phiên Google đã hết hạn (khoảng 1 giờ). Bấm “Kết nối” để tiếp tục.':'Lỗi: '+e.message,1)
+  }finally{busy=false;if(again){again=false;syncAll()}}}
+// được gọi từ nút Lưu / Xoá của form lịch trình
+window.gcalAuto=()=>{if(LS('gcalOn')==='1'){if(tok)syncAll();else st('Có thay đổi chưa đồng bộ. Mở Cài đặt → Kết nối Google Calendar.',1)}};
+window.gcalQueueDel=id=>{if(!id)return;const a=pend();if(!a.includes(id)){a.push(id);setPend(a)}};
+function wire(){
+  const c=$('#gcConn'),s=$('#gcSync'),o=$('#gcOff');if(!c)return;
+  c.onclick=async()=>{st('Đang mở cửa sổ đăng nhập Google…');if(await connect())syncAll()};
+  s.onclick=()=>tok?syncAll():c.click();
+  o.onclick=()=>{if(!confirm('Tắt đồng bộ? Các sự kiện đã tạo trong Google Calendar vẫn được giữ nguyên.'))return;tok=null;LS('gcalOn',null);st('Đã tắt đồng bộ.')};
+  if(LS('gcalOn')==='1')st('Đã bật. Bấm “Kết nối” để làm mới phiên (token Google chỉ sống ~1 giờ).')}
+wire()})();
 </script>
 </body>
 </html>
