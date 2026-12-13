@@ -2057,7 +2057,7 @@ async function syncAll(){
     for(const id of pend()){try{const r=await call('DELETE','/'+encodeURIComponent(id));if(r.status===204||r.status===404||r.status===410)del++;else left.push(id)}catch(e){if(e.message==='EXPIRED')throw e;left.push(id)}}
     setPend(left);
     // 2) thêm / sửa
-    const list=(window.S&&S.events)||[];let n=0;
+    const list=(typeof S!=='undefined'&&S.events)||[];let n=0;
     for(const x of list){
       st('Đang đồng bộ… '+(++n)+'/'+list.length);
       const body=toG(x),h=JSON.stringify(body);
